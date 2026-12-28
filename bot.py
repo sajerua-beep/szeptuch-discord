@@ -41,18 +41,16 @@ async def check_youtube():
 
     if video_id != last_video_id:
         channel = await client.fetch_channel(CHANNEL_ID)
-        
-await channel.send(
-    "@everyone\n\n"
-    "Kolejna opowieść została uwolniona.\n"
-    "Ci, którzy mają odwagę, niech zajrzą do RPGroty. "
-    "Nowy materiał czeka na odkrycie.\n"
-    "Pamiętajcie jednak... wiedza ma swoją cenę.\n\n"
-    + video.link,
-    allowed_mentions=discord.AllowedMentions(everyone=True)
-)
 
-
+        await channel.send(
+            "@everyone\n\n"
+            "Kolejna opowieść została uwolniona.\n"
+            "Ci, którzy mają odwagę, niech zajrzą do RPGroty. "
+            "Nowy materiał czeka na odkrycie.\n"
+            "Pamiętajcie jednak... wiedza ma swoją cenę.\n\n"
+            + video.link,
+            allowed_mentions=discord.AllowedMentions(everyone=True)
+        )
 
         with open(STATE_FILE, "w") as file:
             file.write(video_id)
