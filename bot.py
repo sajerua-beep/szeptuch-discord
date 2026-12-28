@@ -24,10 +24,7 @@ YOUTUBE_CHANNEL = (
     "UCO-Eo6WoBP22dgBpSXXT9WQ/videos"
 )
 
-YOUTUBE_POSTS = (
-    "https://www.youtube.com/channel/"
-    "UCO-Eo6WoBP22dgBpSXXT9WQ/posts"
-)
+YOUTUBE_POSTS = "https://www.youtube.com/@rpggrota/posts"
 
 STATE_FILE = Path("last_video.txt")
 POST_STATE_FILE = Path("last_post.txt")
@@ -165,6 +162,7 @@ async def check_youtube(channel):
 
 def get_latest_posts():
     print("Sprawdzam posty społeczności RPG Grota...")
+    print(f"Adres: {YOUTUBE_POSTS}")
 
     with tempfile.TemporaryDirectory() as temp_dir:
 
@@ -186,11 +184,19 @@ def get_latest_posts():
             timeout=300
         )
 
+        print("Kod zakończenia archiwizera:", result.returncode)
+        print("STDOUT:", result.stdout[-3000:])
+        print("STDERR:", result.stderr[-3000:])
+
         if result.returncode != 0:
             raise RuntimeError(
-                "Błąd pobierania postów: "
-                + result.stderr[-3000:]
+                "Błąd archiwizera: " + result.stderr[-3000:]
             )
+
+        print("Pliki utworzone przez archiwizer:")
+
+        for file in output_dir.rglob("*"):
+            print(file.relative_to(output_dir))
 
         posts = []
 
@@ -201,6 +207,11 @@ def get_latest_posts():
                     encoding="utf-8"
                 ) as file:
                     post = json.load(file)
+
+                print("Odczytany JSON:", json.dumps(
+                    post,
+                    ensure_ascii=False
+                )[:1000])
 
                 url = post.get("url", "")
 
@@ -219,13 +230,11 @@ def get_latest_posts():
             except (OSError, json.JSONDecodeError) as error:
                 print(f"Błąd odczytu posta: {error}")
 
-        # Najnowsze posty na początku listy.
         posts.sort(
             key=lambda post: post["date"],
             reverse=True
         )
 
-        # Usuwamy ewentualne duplikaty.
         unique_posts = []
         seen = set()
 
@@ -235,8 +244,11 @@ def get_latest_posts():
                 unique_posts.append(post)
 
         if not unique_posts:
+            print("BRAK POSTÓW. Sprawdzono pliki archiwizera.")
+
             raise RuntimeError(
-                "Nie znaleziono postów w wynikach archiwizera."
+                "Archiwizator nie zwrócił rozpoznanych plików postów. "
+                "Szczegóły znajdują się w logach powyżej."
             )
 
         print(f"Znaleziono postów: {len(unique_posts)}")
@@ -274,7 +286,6 @@ async def check_community_posts(channel):
     last_post_id = read_last_post()
     newest_post = posts[0]
 
-    # Pierwsze uruchomienie.
     if not last_post_id:
         save_last_post(newest_post["id"])
         print("Pierwsze uruchomienie. Zapamiętano ostatni post.")
@@ -295,15 +306,14 @@ async def check_community_posts(channel):
 
     if previous_index is None:
         print(
-            "Poprzedni post nie znajduje się w ostatnich wynikach. "
-            "Wysyłam najnowszy."
+            "Poprzedni post nie znajduje się w wynikach. "
+            "Sprawdzam najnowszy."
         )
         new_posts = [newest_post]
     else:
         new_posts = list(reversed(posts[:previous_index]))
 
     for post in new_posts:
-
         post_text = post["text"].strip()
 
         if len(post_text) > 1300:
