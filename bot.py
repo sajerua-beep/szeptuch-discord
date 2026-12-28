@@ -10,7 +10,7 @@ CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 GUILD_ID = 1191024416323289119
 
 YOUTUBE_CHANNEL = (
-    "https://www.youtube.com/feeds/videos.xml"
+    "https://www.youtube.com/xml/feeds/videos.xml"
     "?channel_id=UCO-Eo6WoBP22dgBpSXXT9WQ"
 )
 
