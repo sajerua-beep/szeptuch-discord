@@ -11,15 +11,13 @@ YOUTUBE_CHANNEL = (
     "?channel_id=UCO-Eo6WoBP22dgBpSXXT9WQ"
 )
 
+STATE_FILE = "last_video.txt"
+
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 
-last_video_id = None
-
 
 async def check_youtube():
-    global last_video_id
-
     feed = feedparser.parse(YOUTUBE_CHANNEL)
 
     if not feed.entries:
@@ -29,23 +27,36 @@ async def check_youtube():
     video = feed.entries[0]
     video_id = video.yt_videoid
 
-    if last_video_id is None:
-        last_video_id = video_id
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r") as file:
+            last_video_id = file.read().strip()
+    else:
+        last_video_id = ""
+
+    if not last_video_id:
+        with open(STATE_FILE, "w") as file:
+            file.write(video_id)
         print("Zapamiętano ostatni film.")
         return
 
     if video_id != last_video_id:
-        last_video_id = video_id
         channel = await client.fetch_channel(CHANNEL_ID)
         await channel.send(video.link)
+
+        with open(STATE_FILE, "w") as file:
+            file.write(video_id)
+
         print("Wysłano nowy film na Discord!")
 
 
 @client.event
 async def on_ready():
     print(f"Zalogowano jako {client.user}")
-    await check_youtube()
-    await client.close()
+
+    try:
+        await check_youtube()
+    finally:
+        await client.close()
 
 
 client.run(TOKEN)
