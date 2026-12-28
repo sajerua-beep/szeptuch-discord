@@ -6,6 +6,9 @@ import feedparser
 TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 
+# Serwer RPGrota
+GUILD_ID = 1191024416323289119
+
 YOUTUBE_CHANNEL = (
     "https://www.youtube.com/feeds/videos.xml"
     "?channel_id=UCO-Eo6WoBP22dgBpSXXT9WQ"
@@ -17,7 +20,9 @@ intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 
 
-async def check_youtube():
+async def check_youtube(channel):
+    print("Sprawdzam kanał YouTube RPGgrota...")
+
     feed = feedparser.parse(YOUTUBE_CHANNEL)
 
     if not feed.entries:
@@ -36,12 +41,17 @@ async def check_youtube():
     if not last_video_id:
         with open(STATE_FILE, "w") as file:
             file.write(video_id)
-        print("Zapamiętano ostatni film.")
+
+        print("Zapamiętano ostatni film. Brak wcześniejszej historii.")
         return
 
-    if video_id != last_video_id:
-        channel = await client.fetch_channel(CHANNEL_ID)
+    if video_id == last_video_id:
+        print("Nie ma nowego filmu.")
+        return
 
+    print(f"Wykryto nowy film: {video.title}")
+
+    try:
         await channel.send(
             "@everyone\n\n"
             "Kolejna opowieść została uwolniona.\n"
@@ -57,27 +67,57 @@ async def check_youtube():
 
         print("Wysłano nowy film na Discord!")
 
+    except discord.Forbidden:
+        print("BŁĄD: Bot nie ma uprawnień do wysłania wiadomości.")
+
+    except discord.HTTPException as error:
+        print(f"BŁĄD DISCORDA: {error}")
+
 
 @client.event
 async def on_ready():
     print(f"Zalogowano jako {client.user}")
-    print("=== DIAGNOSTYKA SERWERÓW ===")
 
-for guild in client.guilds:
-    print(f"Serwer: {guild.name} | ID: {guild.id}")
+    print("\n=== DIAGNOSTYKA SERWERA ===")
+
+    guild = client.get_guild(GUILD_ID)
+
+    if guild is None:
+        print("BŁĄD: Bot nie widzi serwera RPGrota.")
+        await client.close()
+        return
+
+    print(f"Serwer: {guild.name}")
+    print(f"ID serwera: {guild.id}")
+
+    print("\n=== DIAGNOSTYKA KANAŁU ===")
 
     channel = guild.get_channel(CHANNEL_ID)
 
-    print(f"Czy widzę kanał medialny: {channel is not None}")
+    if channel is None:
+        print("BŁĄD: Nie znaleziono kanału medialnego.")
+        print("Kanały widoczne dla bota:")
 
-    if channel:
-        print(f"Nazwa kanału: {channel.name}")
-        print(f"Typ kanału: {channel.type}")
+        for item in guild.channels:
+            print(f"{item.name} | ID: {item.id} | Typ: {item.type}")
 
-print("=== KONIEC DIAGNOSTYKI ===")
+        await client.close()
+        return
+
+    print(f"Nazwa: {channel.name}")
+    print(f"ID: {channel.id}")
+    print(f"Typ: {channel.type}")
+
+    permissions = channel.permissions_for(guild.me)
+
+    print(f"Widzenie kanału: {permissions.view_channel}")
+    print(f"Wysyłanie wiadomości: {permissions.send_messages}")
+    print(f"Osadzanie linków: {permissions.embed_links}")
+
+    print("\n=== SPRAWDZANIE YOUTUBE ===")
 
     try:
-        await check_youtube()
+        await check_youtube(channel)
     finally:
         await client.close()
 
