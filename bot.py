@@ -61,6 +61,20 @@ async def check_youtube():
 @client.event
 async def on_ready():
     print(f"Zalogowano jako {client.user}")
+    print("=== DIAGNOSTYKA SERWERÓW ===")
+
+for guild in client.guilds:
+    print(f"Serwer: {guild.name} | ID: {guild.id}")
+
+    channel = guild.get_channel(CHANNEL_ID)
+
+    print(f"Czy widzę kanał medialny: {channel is not None}")
+
+    if channel:
+        print(f"Nazwa kanału: {channel.name}")
+        print(f"Typ kanału: {channel.type}")
+
+print("=== KONIEC DIAGNOSTYKI ===")
 
     try:
         await check_youtube()
