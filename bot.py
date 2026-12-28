@@ -117,4 +117,6 @@ async def check_videos(channel):
             + video["url"]
         )
 
-        await
+                await channel.send(message)
+        save_state(STATE_VIDEO, video["id"])
+        print("Wysłano powiadomienie o filmie!")
