@@ -9,19 +9,11 @@ import discord
 import yt_dlp
 
 
-# ==========================================
-# KONFIGURACJA
-# ==========================================
-
 TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 GUILD_ID = 1191024416323289119
 
-YOUTUBE_CHANNEL = (
-    "https://www.youtube.com/channel/"
-    "UCO-Eo6WoBP22dgBpSXXT9WQ/videos"
-)
-
+YOUTUBE_CHANNEL = "https://www.youtube.com/channel/UCO-Eo6WoBP22dgBpSXXT9WQ/videos"
 YOUTUBE_POSTS = "https://www.youtube.com/@RPGGROTA/community"
 
 STATE_VIDEO = Path("last_video.txt")
@@ -32,33 +24,19 @@ POSTS_TO_CHECK = 10
 
 OUTPUT_DIR = Path("community_archive")
 
-
-# ==========================================
-# DISCORD
-# ==========================================
-
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 
 
-# ==========================================
-# ZAPIS I ODCZYT STANU
-# ==========================================
-
 def read_state(path):
     if not path.exists():
         return ""
-
     return path.read_text(encoding="utf-8").strip()
 
 
 def save_state(path, value):
     path.write_text(value, encoding="utf-8")
 
-
-# ==========================================
-# FILMY YOUTUBE
-# ==========================================
 
 def get_latest_videos():
     print("Sprawdzam filmy na kanale RPG Grota...")
@@ -78,29 +56,26 @@ def get_latest_videos():
     if not data:
         raise RuntimeError("YouTube nie zwrócił danych kanału.")
 
-    entries = data.get("entries") or []
     videos = []
 
-    for entry in entries:
+    for entry in data.get("entries") or []:
         if not entry:
             continue
 
         video_id = entry.get("id")
-
         if not video_id:
             continue
 
         videos.append({
             "id": video_id,
             "title": entry.get("title") or "Nowy film RPG Grota",
-            "url": f"https://www.youtube.com/watch?v={video_id}"
+            "url": "https://www.youtube.com/watch?v=" + video_id
         })
 
     if not videos:
         raise RuntimeError("Nie znaleziono filmów na kanale.")
 
-    print(f"Znaleziono filmów: {len(videos)}")
-
+    print("Znaleziono filmów: " + str(len(videos)))
     return videos
 
 
@@ -116,11 +91,8 @@ async def check_videos(channel):
         return
 
     previous_index = next(
-        (
-            index
-            for index, video in enumerate(videos)
-            if video["id"] == last_video_id
-        ),
+        (i for i, video in enumerate(videos)
+         if video["id"] == last_video_id),
         None
     )
 
@@ -129,10 +101,20 @@ async def check_videos(channel):
         return
 
     if previous_index is None:
-        print("Poprzedni film nie znajduje się w ostatnich wynikach.")
         new_videos = [newest_video]
     else:
         new_videos = list(reversed(videos[:previous_index]))
 
     for video in new_videos:
-        print(f"Wykryto nowy
+        print("Wykryto nowy film: " + video["title"])
+
+        message = (
+            "Kolejna opowieść została uwolniona.\n\n"
+            "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
+            "Nowy materiał czeka na odkrycie.\n"
+            "Pamiętajcie jednak... wiedza ma swoją cenę.\n\n"
+            "**" + video["title"] + "**\n"
+            + video["url"]
+        )
+
+        await
