@@ -5,7 +5,7 @@ import feedparser
 
 TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
-GUILD_ID = 1191024416323289119
+GUILD_ID = 1387189599108993034
 
 YOUTUBE_CHANNEL = (
     "https://www.youtube.com/feeds/videos.xml"
