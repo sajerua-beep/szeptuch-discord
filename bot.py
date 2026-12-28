@@ -49,6 +49,7 @@ async def check_youtube(channel):
     print(f"Wykryto nowy film: {video.title}")
 
     await channel.send(
+        "@everyone \n"
         "Kolejna opowieść została uwolniona.\n"
         "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
         "Nowy materiał czeka na odkrycie.\n"
@@ -64,14 +65,56 @@ async def check_youtube(channel):
 
 @client.event
 async def on_ready():
-    print(f"Zalogowano jako {client.user}")
+    
+@client.event
+async def on_ready():
+    print(f"Zalogowano jako: {client.user}")
+    print(f"ID bota: {client.user.id}")
 
-    print("\n=== LISTA SERWERÓW BOTA ===")
+    print("\n=== SERWERY DOSTĘPNE DLA BOTA ===")
+    print(f"Liczba serwerów: {len(client.guilds)}")
 
     for guild in client.guilds:
-        print(f"NAZWA: {guild.name}")
-        print(f"ID: {guild.id}")
-        print("-------------------------")
+        print(f"NAZWA: {guild.name} | ID: {guild.id}")
+
+    guild = client.get_guild(GUILD_ID)
+
+    if guild is None:
+        print("\n!!! NIE ZNALEZIONO SERWERA !!!")
+        print(f"Szukane ID: {GUILD_ID}")
+        print("Sprawdź zaproszenie bota i token DISCORD_TOKEN.")
+        await client.close()
+        return
+
+    print(f"\nZnaleziono serwer: {guild.name}")
+
+    channel = guild.get_channel(CHANNEL_ID)
+
+    if channel is None:
+        print("Nie znaleziono kanału.")
+        for item in guild.channels:
+            print(f"{item.name} | {item.id} | {item.type}")
+        await client.close()
+        return
+
+    permissions = channel.permissions_for(guild.me)
+
+    print(f"Kanał: {channel.name}")
+    print(f"Widzenie kanału: {permissions.view_channel}")
+    print(f"Wysyłanie wiadomości: {permissions.send_messages}")
+
+    if not permissions.view_channel or not permissions.send_messages:
+        print("BOT NIE MA WYMAGANYCH UPRAWNIEŃ!")
+        await client.close()
+        return
+
+    try:
+        await check_youtube(channel)
+    except Exception as error:
+        print(f"BŁĄD: {type(error).__name__}: {error}")
+    finally:
+        await client.close()
+
 
     guild = client.get_guild(GUILD_ID)
 
