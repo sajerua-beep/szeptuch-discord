@@ -80,12 +80,20 @@ async def on_ready():
 
     print("\n=== DIAGNOSTYKA SERWERA ===")
 
-    guild = client.get_guild(GUILD_ID)
+    print("\n=== LISTA SERWERÓW BOTA ===")
 
-    if guild is None:
-        print("BŁĄD: Bot nie widzi serwera RPGrota.")
-        await client.close()
-        return
+for guild in client.guilds:
+    print(f"NAZWA: {guild.name}")
+    print(f"ID: {guild.id}")
+    print("-------------------------")
+
+guild = client.get_guild(GUILD_ID)
+
+if guild is None:
+    print(f"Nie znaleziono serwera o ID: {GUILD_ID}")
+    print("Sprawdź, czy bot jest na właściwym serwerze.")
+    await client.close()
+    return
 
     print(f"Serwer: {guild.name}")
     print(f"ID serwera: {guild.id}")
