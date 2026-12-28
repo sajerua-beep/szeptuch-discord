@@ -49,7 +49,7 @@ async def check_youtube(channel):
     print(f"Wykryto nowy film: {video.title}")
 
     await channel.send(
-        "@everyone \n"
+        "@everyone\n"
         "Kolejna opowieść została uwolniona.\n"
         "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
         "Nowy materiał czeka na odkrycie.\n"
@@ -65,10 +65,7 @@ async def check_youtube(channel):
 
 @client.event
 async def on_ready():
-    
-@client.event
-async def on_ready():
-    print(f"Zalogowano jako: {client.user}")
+    print(f"\nZalogowano jako: {client.user}")
     print(f"ID bota: {client.user.id}")
 
     print("\n=== SERWERY DOSTĘPNE DLA BOTA ===")
@@ -80,9 +77,8 @@ async def on_ready():
     guild = client.get_guild(GUILD_ID)
 
     if guild is None:
-        print("\n!!! NIE ZNALEZIONO SERWERA !!!")
+        print("\nNIE ZNALEZIONO SERWERA!")
         print(f"Szukane ID: {GUILD_ID}")
-        print("Sprawdź zaproszenie bota i token DISCORD_TOKEN.")
         await client.close()
         return
 
@@ -112,39 +108,6 @@ async def on_ready():
         await check_youtube(channel)
     except Exception as error:
         print(f"BŁĄD: {type(error).__name__}: {error}")
-    finally:
-        await client.close()
-
-
-    guild = client.get_guild(GUILD_ID)
-
-    if guild is None:
-        print(f"Nie znaleziono serwera o ID: {GUILD_ID}")
-        await client.close()
-        return
-
-    channel = guild.get_channel(CHANNEL_ID)
-
-    if channel is None:
-        print("Nie znaleziono kanału medialnego.")
-        for item in guild.channels:
-            print(f"{item.name} | {item.id} | {item.type}")
-        await client.close()
-        return
-
-    permissions = channel.permissions_for(guild.me)
-
-    print(f"Serwer: {guild.name}")
-    print(f"Kanał: {channel.name}")
-    print(f"Widzenie kanału: {permissions.view_channel}")
-    print(f"Wysyłanie wiadomości: {permissions.send_messages}")
-
-    try:
-        await check_youtube(channel)
-    except discord.Forbidden:
-        print("Bot nie ma uprawnień do wysyłania wiadomości.")
-    except Exception as error:
-        print(f"Wystąpił błąd: {error}")
     finally:
         await client.close()
 
