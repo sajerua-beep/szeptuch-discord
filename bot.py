@@ -148,6 +148,7 @@ async def check_youtube(channel):
         print(f"Wykryto nowy film: {video['title']}")
 
         message = (
+            "@everyone \n"
             "Kolejna opowieść została uwolniona.\n\n"
             "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
             "Nowy materiał czeka na odkrycie.\n"
