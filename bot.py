@@ -1,10 +1,11 @@
-
+```python
 import os
 import asyncio
 import json
 import subprocess
-import tempfile
+import shutil
 from pathlib import Path
+from datetime import datetime
 
 import discord
 import yt_dlp
@@ -16,7 +17,6 @@ import yt_dlp
 
 TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
-
 GUILD_ID = 1191024416323289119
 
 YOUTUBE_CHANNEL = (
@@ -24,13 +24,16 @@ YOUTUBE_CHANNEL = (
     "UCO-Eo6WoBP22dgBpSXXT9WQ/videos"
 )
 
-YOUTUBE_POSTS = "https://www.youtube.com/@rpggrota/posts"
+# Link do postów społeczności YouTube
+YOUTUBE_POSTS = "https://www.youtube.com/@RPGGROTA/community"
 
-STATE_FILE = Path("last_video.txt")
-POST_STATE_FILE = Path("last_post.txt")
+STATE_VIDEO = Path("last_video.txt")
+STATE_POST = Path("last_post.txt")
 
 VIDEOS_TO_CHECK = 10
 POSTS_TO_CHECK = 10
+
+OUTPUT_DIR = Path("community_archive")
 
 
 # ==========================================
@@ -42,11 +45,11 @@ client = discord.Client(intents=intents)
 
 
 # ==========================================
-# YOUTUBE - FILMY
+# FILMY YOUTUBE
 # ==========================================
 
 def get_latest_videos():
-    print("Sprawdzam filmy RPG Grota...")
+    print("Sprawdzam filmy na kanale RPG Grota...")
 
     options = {
         "extract_flat": "in_playlist",
@@ -58,65 +61,56 @@ def get_latest_videos():
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
-        data = ydl.extract_info(
-            YOUTUBE_CHANNEL,
-            download=False
-        )
+        data = ydl.extract_info(YOUTUBE_CHANNEL, download=False)
 
     if not data:
         raise RuntimeError("YouTube nie zwrócił danych kanału.")
 
+    entries = data.get("entries") or []
     videos = []
 
-    for entry in data.get("entries") or []:
+    for entry in entries:
         if not entry:
             continue
 
         video_id = entry.get("id")
 
-        if video_id:
-            videos.append({
-                "id": video_id,
-                "title": entry.get("title") or "Nowy film RPG Grota",
-                "url": f"https://www.youtube.com/watch?v={video_id}"
-            })
+        if not video_id:
+            continue
+
+        videos.append({
+            "id": video_id,
+            "title": entry.get("title") or "Nowy film RPG Grota",
+            "url": f"https://www.youtube.com/watch?v={video_id}"
+        })
 
     if not videos:
-        raise RuntimeError("Nie znaleziono filmów.")
+        raise RuntimeError("Nie znaleziono filmów na kanale.")
 
     print(f"Znaleziono filmów: {len(videos)}")
-
     return videos
 
 
-# ==========================================
-# PAMIĘĆ FILMÓW
-# ==========================================
-
-def read_last_video():
-    if not STATE_FILE.exists():
+def read_state(path):
+    if not path.exists():
         return ""
 
-    return STATE_FILE.read_text(encoding="utf-8").strip()
+    return path.read_text(encoding="utf-8").strip()
 
 
-def save_last_video(video_id):
-    STATE_FILE.write_text(video_id, encoding="utf-8")
+def save_state(path, value):
+    path.write_text(value, encoding="utf-8")
 
 
-# ==========================================
-# SPRAWDZANIE FILMÓW
-# ==========================================
-
-async def check_youtube(channel):
+async def check_videos(channel):
     videos = await asyncio.to_thread(get_latest_videos)
 
-    last_video_id = read_last_video()
+    last_video_id = read_state(STATE_VIDEO)
     newest_video = videos[0]
 
     if not last_video_id:
-        save_last_video(newest_video["id"])
-        print("Pierwsze uruchomienie. Zapamiętano film.")
+        save_state(STATE_VIDEO, newest_video["id"])
+        print("Pierwsze uruchomienie. Zapamiętano ostatni film.")
         return
 
     previous_index = next(
@@ -133,11 +127,14 @@ async def check_youtube(channel):
         return
 
     if previous_index is None:
+        print("Poprzedni film nie znajduje się w ostatnich wynikach.")
         new_videos = [newest_video]
     else:
         new_videos = list(reversed(videos[:previous_index]))
 
     for video in new_videos:
+        print(f"Wykryto nowy film: {video['title']}")
+
         message = (
             "Kolejna opowieść została uwolniona.\n\n"
             "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
@@ -147,201 +144,157 @@ async def check_youtube(channel):
             f"{video['url']}"
         )
 
-        await channel.send(
-            message,
-            allowed_mentions=discord.AllowedMentions.none()
-        )
+        await channel.send(message)
+        save_state(STATE_VIDEO, video["id"])
 
-        save_last_video(video["id"])
-        print(f"Wysłano film: {video['title']}")
+        print("Wysłano powiadomienie o filmie!")
 
 
 # ==========================================
-# YOUTUBE - POSTY SPOŁECZNOŚCI
+# POSTY SPOŁECZNOŚCI YOUTUBE
 # ==========================================
 
 def get_latest_posts():
     print("Sprawdzam posty społeczności RPG Grota...")
     print(f"Adres: {YOUTUBE_POSTS}")
 
-    with tempfile.TemporaryDirectory() as temp_dir:
+    if OUTPUT_DIR.exists():
+        shutil.rmtree(OUTPUT_DIR)
 
-        output_dir = Path(temp_dir)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-        command = [
-            "yt-community-post-archiver",
-            YOUTUBE_POSTS,
-            "-o",
-            str(output_dir),
-            "-m",
-            str(POSTS_TO_CHECK)
-        ]
+    command = [
+        "yt-community-post-archiver",
+        YOUTUBE_POSTS,
+        "-o",
+        str(OUTPUT_DIR),
+        "-m",
+        str(POSTS_TO_CHECK)
+    ]
 
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=300
-        )
-
-        print("Kod zakończenia archiwizera:", result.returncode)
-        print("STDOUT:", result.stdout[-3000:])
-        print("STDERR:", result.stderr[-3000:])
-
-        if result.returncode != 0:
-            raise RuntimeError(
-                "Błąd archiwizera: " + result.stderr[-3000:]
-            )
-
-        print("Pliki utworzone przez archiwizer:")
-
-        for file in output_dir.rglob("*"):
-            print(file.relative_to(output_dir))
-
-        posts = []
-
-        for post_file in output_dir.rglob("post.json"):
-            try:
-                with post_file.open(
-                    "r",
-                    encoding="utf-8"
-                ) as file:
-                    post = json.load(file)
-
-                print("Odczytany JSON:", json.dumps(
-                    post,
-                    ensure_ascii=False
-                )[:1000])
-
-                url = post.get("url", "")
-
-                if "/post/" not in url:
-                    continue
-
-                post_id = url.rstrip("/").split("/")[-1]
-
-                posts.append({
-                    "id": post_id,
-                    "url": url,
-                    "text": post.get("text") or "",
-                    "date": post.get("when_archived") or ""
-                })
-
-            except (OSError, json.JSONDecodeError) as error:
-                print(f"Błąd odczytu posta: {error}")
-
-        posts.sort(
-            key=lambda post: post["date"],
-            reverse=True
-        )
-
-        unique_posts = []
-        seen = set()
-
-        for post in posts:
-            if post["id"] not in seen:
-                seen.add(post["id"])
-                unique_posts.append(post)
-
-        if not unique_posts:
-            print("BRAK POSTÓW. Sprawdzono pliki archiwizera.")
-
-            raise RuntimeError(
-                "Archiwizator nie zwrócił rozpoznanych plików postów. "
-                "Szczegóły znajdują się w logach powyżej."
-            )
-
-        print(f"Znaleziono postów: {len(unique_posts)}")
-
-        return unique_posts
-
-
-# ==========================================
-# PAMIĘĆ POSTÓW
-# ==========================================
-
-def read_last_post():
-    if not POST_STATE_FILE.exists():
-        return ""
-
-    return POST_STATE_FILE.read_text(
-        encoding="utf-8"
-    ).strip()
-
-
-def save_last_post(post_id):
-    POST_STATE_FILE.write_text(
-        post_id,
-        encoding="utf-8"
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=300
     )
 
+    print(f"Kod zakończenia archiwizera: {result.returncode}")
+    print(f"STDOUT: {result.stdout}")
+    print(f"STDERR: {result.stderr}")
 
-# ==========================================
-# SPRAWDZANIE NOWYCH POSTÓW
-# ==========================================
+    if result.returncode != 0:
+        raise RuntimeError("Archiwizator zakończył działanie błędem.")
 
-async def check_community_posts(channel):
-    posts = await asyncio.to_thread(get_latest_posts)
+    post_files = list(OUTPUT_DIR.rglob("post.json"))
 
-    last_post_id = read_last_post()
-    newest_post = posts[0]
+    print("Pliki utworzone przez archiwizer:")
 
-    if not last_post_id:
-        save_last_post(newest_post["id"])
-        print("Pierwsze uruchomienie. Zapamiętano ostatni post.")
-        return
+    for file in OUTPUT_DIR.rglob("*"):
+        if file.is_file():
+            print(f" - {file}")
 
-    previous_index = next(
-        (
-            index
-            for index, post in enumerate(posts)
-            if post["id"] == last_post_id
-        ),
-        None
-    )
+    if not post_files:
+        raise RuntimeError(
+            "Archiwizator nie utworzył plików post.json. "
+            "Nie udało się pobrać postów."
+        )
 
-    if previous_index == 0:
-        print("Nie ma nowych postów.")
-        return
+    posts = []
 
-    if previous_index is None:
+    for file in post_files:
+        try:
+            with open(file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+
+            url = data.get("url", "")
+            text = data.get("text", "")
+
+            if not url:
+                print(f"Pominięto post bez adresu: {file}")
+                continue
+
+            posts.append({
+                "id": url,
+                "url": url,
+                "text": text or "Nowy post społeczności RPG Grota.",
+                "date": data.get("when_archived", "")
+            })
+
+        except Exception as error:
+            print(f"Błąd odczytu {file}: {error}")
+
+    if not posts:
+        raise RuntimeError("Nie znaleziono rozpoznanych postów.")
+
+    # Sortowanie według czasu archiwizacji, jeśli jest dostępny.
+    posts.sort(key=lambda post: post["date"] or "")
+
+    print(f"Rozpoznano postów: {len(posts)}")
+
+    return posts
+
+
+async def check_posts(channel):
+    try:
+        posts = await asyncio.to_thread(get_latest_posts)
+
+        last_post_id = read_state(STATE_POST)
+
+        newest_post = posts[-1]
+
+        if not last_post_id:
+            save_state(STATE_POST, newest_post["id"])
+            print("Pierwsze uruchomienie. Zapamiętano ostatni post.")
+            return
+
+        previous_index = next(
+            (
+                index
+                for index, post in enumerate(posts)
+                if post["id"] == last_post_id
+            ),
+            None
+        )
+
+        if previous_index == len(posts) - 1:
+            print("Nie ma nowych postów.")
+            return
+
+        if previous_index is None:
+            print(
+                "Poprzedni post nie znajduje się w wynikach. "
+                "Zapamiętuję najnowszy."
+            )
+            new_posts = [newest_post]
+        else:
+            new_posts = posts[previous_index + 1:]
+
+        for post in new_posts:
+            print(f"Wykryto nowy post: {post['url']}")
+
+            message = (
+                "Szeptuch usłyszał nowy szept...\n\n"
+                "Na tablicach RPG Groty pojawiła się nowa wiadomość.\n"
+                "Nie ignorujcie znaków. Niektóre rzeczy lepiej poznać "
+                "zanim same was odnajdą.\n\n"
+                f"**{post['text'][:1500]}**\n\n"
+                f"{post['url']}"
+            )
+
+            await channel.send(message)
+            save_state(STATE_POST, post["id"])
+
+            print("Wysłano powiadomienie o poście!")
+
+    except Exception as error:
         print(
-            "Poprzedni post nie znajduje się w wynikach. "
-            "Sprawdzam najnowszy."
+            f"BŁĄD POSTÓW: {type(error).__name__}: {error}"
         )
-        new_posts = [newest_post]
-    else:
-        new_posts = list(reversed(posts[:previous_index]))
-
-    for post in new_posts:
-        post_text = post["text"].strip()
-
-        if len(post_text) > 1300:
-            post_text = post_text[:1300] + "..."
-
-        if not post_text:
-            post_text = "Na kanale pojawił się nowy wpis."
-
-        message = (
-            "📜 **Szeptuch przynosi wieści ze Społeczności RPG Grota**\n\n"
-            "Coś nowego pojawiło się w kronikach...\n\n"
-            f"{post_text}\n\n"
-            "Pełny wpis odnajdziecie tutaj:\n"
-            f"{post['url']}"
-        )
-
-        await channel.send(
-            message,
-            allowed_mentions=discord.AllowedMentions.none()
-        )
-
-        save_last_post(post["id"])
-
-        print(f"Wysłano nowy post: {post['id']}")
 
 
 # ==========================================
-# START BOTA
+# URUCHOMIENIE BOTA
 # ==========================================
 
 @client.event
@@ -354,7 +307,7 @@ async def on_ready():
     guild = client.get_guild(GUILD_ID)
 
     if guild is None:
-        print("BŁĄD: Nie znaleziono serwera RPGrota.")
+        print("BŁĄD: Nie znaleziono serwera RPGroty.")
         await client.close()
         return
 
@@ -371,7 +324,7 @@ async def on_ready():
             return
 
     if not isinstance(channel, discord.TextChannel):
-        print("BŁĄD: Wskazany kanał nie jest tekstowy.")
+        print("BŁĄD: Wskazany kanał nie jest kanałem tekstowym.")
         await client.close()
         return
 
@@ -382,19 +335,20 @@ async def on_ready():
     print(f"Wysyłanie wiadomości: {permissions.send_messages}")
 
     if not permissions.view_channel or not permissions.send_messages:
-        print("BŁĄD: Brak wymaganych uprawnień.")
+        print("BŁĄD: Bot nie ma wymaganych uprawnień.")
         await client.close()
         return
 
+    # Sprawdzanie filmów
     try:
-        await check_youtube(channel)
+        await check_videos(channel)
     except Exception as error:
-        print(f"BŁĄD FILMÓW: {type(error).__name__}: {error}")
+        print(
+            f"BŁĄD FILMÓW: {type(error).__name__}: {error}"
+        )
 
-    try:
-        await check_community_posts(channel)
-    except Exception as error:
-        print(f"BŁĄD POSTÓW: {type(error).__name__}: {error}")
+    # Sprawdzanie postów społeczności
+    await check_posts(channel)
 
     print("Sprawdzanie zakończone.")
 
@@ -402,3 +356,4 @@ async def on_ready():
 
 
 client.run(TOKEN)
+```
