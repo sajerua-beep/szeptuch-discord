@@ -1,187 +1,215 @@
 
 import os
+import asyncio
+from pathlib import Path
+
 import discord
-import feedparser
-import urllib.request
-import urllib.error
+import yt_dlp
+
+
+# ==========================================
+# KONFIGURACJA
+# ==========================================
 
 TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
+
 GUILD_ID = 1191024416323289119
 
 YOUTUBE_CHANNEL = (
-    "https://www.youtube.com/xml/feeds/videos.xml"
-    "?channel_id=UCO-Eo6WoBP22dgBpSXXT9WQ"
+    "https://www.youtube.com/channel/"
+    "UCO-Eo6WoBP22dgBpSXXT9WQ/videos"
 )
 
-STATE_FILE = "last_video.txt"
+STATE_FILE = Path("last_video.txt")
+
+VIDEOS_TO_CHECK = 10
+
+
+# ==========================================
+# DISCORD
+# ==========================================
 
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 
 
-def get_youtube_feed():
-    print("\n=== DIAGNOSTYKA YOUTUBE RSS ===")
-    print(f"Adres RSS: {YOUTUBE_CHANNEL}")
+# ==========================================
+# YOUTUBE - YT-DLP
+# ==========================================
 
-    request = urllib.request.Request(
-        YOUTUBE_CHANNEL,
-        headers={
-            "User-Agent": "Mozilla/5.0 SzeptuchDiscordBot/1.0"
-        }
-    )
+def get_latest_videos():
+    print("Sprawdzam kanał YouTube RPG Grota...")
 
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            status = response.status
-            content_type = response.headers.get("Content-Type")
-            data = response.read()
+    options = {
+        "extract_flat": "in_playlist",
+        "playlistend": VIDEOS_TO_CHECK,
+        "skip_download": True,
+        "quiet": True,
+        "no_warnings": False,
+        "ignoreerrors": False,
+    }
 
-        print(f"HTTP status: {status}")
-        print(f"Content-Type: {content_type}")
-        print(f"Pobrano danych: {len(data)} bajtów")
+    with yt_dlp.YoutubeDL(options) as ydl:
+        data = ydl.extract_info(
+            YOUTUBE_CHANNEL,
+            download=False
+        )
 
-        if not data:
-            print("BŁĄD: YouTube zwrócił pustą odpowiedź.")
-            return None
+    if not data:
+        raise RuntimeError("YouTube nie zwrócił danych kanału.")
 
-        feed = feedparser.parse(data)
+    entries = data.get("entries") or []
 
-        print(f"Liczba wpisów RSS: {len(feed.entries)}")
+    videos = []
 
-        if feed.bozo:
-            print("UWAGA: Wykryto problem z formatem RSS.")
-            print(f"Szczegóły: {feed.bozo_exception}")
+    for entry in entries:
+        if not entry:
+            continue
 
-        if not feed.entries:
-            print("RSS nie zawiera żadnych filmów.")
-            print("Fragment odpowiedzi:")
-            print(data[:500].decode("utf-8", errors="replace"))
-            return None
+        video_id = entry.get("id")
 
-        for index, entry in enumerate(feed.entries[:5]):
-            print(
-                f"{index + 1}. "
-                f"{entry.get('title', 'Brak tytułu')} | "
-                f"{entry.get('link', 'Brak linku')}"
-            )
+        if not video_id:
+            continue
 
-        return feed
+        videos.append({
+            "id": video_id,
+            "title": entry.get("title") or "Nowy film RPG Grota",
+            "url": f"https://www.youtube.com/watch?v={video_id}"
+        })
 
-    except urllib.error.HTTPError as error:
-        print(f"BŁĄD HTTP: {error.code} - {error.reason}")
-        print(error.read(500).decode("utf-8", errors="replace"))
-        return None
+    if not videos:
+        raise RuntimeError("Nie znaleziono filmów na kanale.")
 
-    except Exception as error:
-        print(f"BŁĄD POBIERANIA RSS: {type(error).__name__}: {error}")
-        return None
+    print(f"Znaleziono filmów: {len(videos)}")
 
+    return videos
+
+
+# ==========================================
+# ZAPIS OSTATNIEGO FILMU
+# ==========================================
+
+def read_last_video():
+    if not STATE_FILE.exists():
+        return ""
+
+    return STATE_FILE.read_text(encoding="utf-8").strip()
+
+
+def save_last_video(video_id):
+    STATE_FILE.write_text(video_id, encoding="utf-8")
+
+
+# ==========================================
+# SPRAWDZANIE NOWYCH FILMÓW
+# ==========================================
 
 async def check_youtube(channel):
-    print("\nSprawdzam kanał YouTube RPGgrota...")
+    videos = await asyncio.to_thread(get_latest_videos)
 
-    feed = get_youtube_feed()
+    last_video_id = read_last_video()
 
-    if feed is None:
-        print("Nie udało się pobrać poprawnego RSS.")
-        return
+    newest_video = videos[0]
 
-    video = feed.entries[0]
-
-    video_id = video.get("yt_videoid")
-
-    if not video_id:
-        print("BŁĄD: Nie znaleziono ID filmu w RSS.")
-        return
-
-    title = video.get("title", "Nowy film RPG Grota")
-    link = video.get("link", "")
-
-    if not link:
-        link = f"https://www.youtube.com/watch?v={video_id}"
-
-    print(f"\nNajnowszy film: {title}")
-    print(f"ID filmu: {video_id}")
-
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r", encoding="utf-8") as file:
-            last_video_id = file.read().strip()
-    else:
-        last_video_id = ""
-
-    # Pierwsze uruchomienie – zapamiętanie aktualnego filmu.
+    # Pierwsze uruchomienie:
+    # zapamiętujemy aktualny film bez wysyłania powiadomienia.
     if not last_video_id:
-        with open(STATE_FILE, "w", encoding="utf-8") as file:
-            file.write(video_id)
-
-        print("Zapamiętano ostatni film jako punkt startowy.")
-        print("Powiadomienie nie zostało wysłane.")
+        save_last_video(newest_video["id"])
+        print("Pierwsze uruchomienie. Zapamiętano ostatni film.")
         return
 
-    if video_id == last_video_id:
-        print("Nie ma nowego filmu.")
-        return
-
-    print(f"WYKRYTO NOWY FILM: {title}")
-
-    message = (
-        "@everyone\n"
-        "Kolejna opowieść została uwolniona.\n"
-        "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
-        "Nowy materiał czeka na odkrycie.\n"
-        "Pamiętajcie jednak... wiedza ma swoją cenę.\n\n"
-        f"**{title}**\n"
-        f"{link}"
+    # Szukamy ostatnio zapamiętanego filmu.
+    previous_index = next(
+        (
+            index
+            for index, video in enumerate(videos)
+            if video["id"] == last_video_id
+        ),
+        None
     )
 
-    await channel.send(message)
+    if previous_index == 0:
+        print("Nie ma nowych filmów.")
+        return
 
-    with open(STATE_FILE, "w", encoding="utf-8") as file:
-        file.write(video_id)
+    if previous_index is None:
+        print(
+            "UWAGA: Poprzedni film nie znajduje się "
+            "w ostatnich wynikach. Sprawdzam najnowszy."
+        )
+        new_videos = [newest_video]
+    else:
+        # Filmy są pobierane od najnowszego.
+        # Odwracamy kolejność, aby publikować od najstarszego.
+        new_videos = list(reversed(videos[:previous_index]))
 
-    print("Wysłano nowy film na Discord!")
+    for video in new_videos:
+        print(f"Wykryto nowy film: {video['title']}")
 
+        message = (
+            "Kolejna opowieść została uwolniona.\n\n"
+            "Ci, którzy mają odwagę, niech zajrzą do RPGroty.\n"
+            "Nowy materiał czeka na odkrycie.\n"
+            "Pamiętajcie jednak... wiedza ma swoją cenę.\n\n"
+            f"**{video['title']}**\n"
+            f"{video['url']}"
+        )
+
+        await channel.send(
+            message,
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+
+        # Zapisujemy film dopiero po udanym wysłaniu wiadomości.
+        save_last_video(video["id"])
+
+        print("Wysłano powiadomienie na Discord!")
+
+
+# ==========================================
+# START BOTA
+# ==========================================
 
 @client.event
 async def on_ready():
-    print(f"\nZalogowano jako: {client.user}")
+    print("\n================================")
+    print(f"Zalogowano jako: {client.user}")
     print(f"ID bota: {client.user.id}")
-
-    print("\n=== SERWERY DOSTĘPNE DLA BOTA ===")
-    print(f"Liczba serwerów: {len(client.guilds)}")
-
-    for guild in client.guilds:
-        print(f"NAZWA: {guild.name} | ID: {guild.id}")
+    print("================================")
 
     guild = client.get_guild(GUILD_ID)
 
     if guild is None:
-        print("\nNIE ZNALEZIONO SERWERA!")
-        print(f"Szukane ID: {GUILD_ID}")
+        print("BŁĄD: Nie znaleziono serwera RPGrota.")
         await client.close()
         return
 
-    print(f"\nZnaleziono serwer: {guild.name}")
+    print(f"Serwer: {guild.name}")
 
     channel = guild.get_channel(CHANNEL_ID)
 
     if channel is None:
-        print("Nie znaleziono kanału.")
-        for item in guild.channels:
-            print(f"{item.name} | {item.id} | {item.type}")
+        try:
+            channel = await client.fetch_channel(CHANNEL_ID)
+        except Exception as error:
+            print(f"BŁĄD pobierania kanału: {error}")
+            await client.close()
+            return
+
+    if not isinstance(channel, discord.TextChannel):
+        print("BŁĄD: Wskazany kanał nie jest kanałem tekstowym.")
         await client.close()
         return
 
     permissions = channel.permissions_for(guild.me)
 
-    print(f"Kanał: {channel.name}")
+    print(f"Kanał: #{channel.name}")
     print(f"Widzenie kanału: {permissions.view_channel}")
     print(f"Wysyłanie wiadomości: {permissions.send_messages}")
-    print(f"Wzmianki @everyone: {permissions.mention_everyone}")
 
     if not permissions.view_channel or not permissions.send_messages:
-        print("BOT NIE MA WYMAGANYCH UPRAWNIEŃ!")
+        print("BŁĄD: Bot nie ma wymaganych uprawnień.")
         await client.close()
         return
 
@@ -189,7 +217,9 @@ async def on_ready():
         await check_youtube(channel)
 
     except Exception as error:
-        print(f"BŁĄD: {type(error).__name__}: {error}")
+        print(
+            f"BŁĄD YouTube: {type(error).__name__}: {error}"
+        )
 
     finally:
         await client.close()
