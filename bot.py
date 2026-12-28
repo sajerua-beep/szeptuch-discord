@@ -41,6 +41,7 @@ async def check_youtube():
 
     if video_id != last_video_id:
         channel = await client.fetch_channel(CHANNEL_ID)
+        
 await channel.send(
     "@everyone\n\n"
     "Kolejna opowieść została uwolniona.\n"
